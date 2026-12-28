@@ -14,6 +14,11 @@ set -eu
 : "${PKGNAME_SPEC:?PKGNAME_SPEC is required}"
 : "${SIGN_PACKAGE:=1}"
 
+# Newer apk-tools require a name placeholder in the package filename.
+if [ "$CHANNEL" = michongs ]; then
+  PKGNAME_SPEC="$(printf '%s' "$PKGNAME_SPEC" | sed 's|/sing-box_|/${name}_|')"
+fi
+
 mkdir -p "$FEED_DIR"
 
 # The upstream release APK is an official prebuilt binary, but its package

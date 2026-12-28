@@ -41,7 +41,7 @@ fi
 
 $SUDO apt-get update
 $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y nginx rsync
-$SUDO install -d -o "$(id -un)" -g www-data -m 2775 /srv/wrtbox/stable /srv/wrtbox/beta
+$SUDO install -d -o "$(id -un)" -g www-data -m 2775 /srv/wrtbox/stable /srv/wrtbox/beta /srv/wrtbox/michongs
 
 if [ -n "${ACTIONS_PUBLIC_KEY:-}" ]; then
   key_dir="$HOME/.ssh"

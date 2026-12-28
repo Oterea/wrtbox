@@ -12,7 +12,7 @@ fi
 . /etc/openwrt_release
 
 case "${0##*/}" in
-    stable|beta)
+    stable|beta|michongs)
         CHANNEL="${0##*/}"
         MODE="${1:-auto}"
         ;;
@@ -23,9 +23,9 @@ case "${0##*/}" in
 esac
 
 case "$CHANNEL" in
-    stable|beta) ;;
+    stable|beta|michongs) ;;
     *)
-        echo "Usage: feed.sh [stable|beta] [auto|server|ghproxy|direct]" >&2
+        echo "Usage: feed.sh [stable|beta|michongs] [auto|server|ghproxy|direct]" >&2
         exit 1
         ;;
 esac
@@ -33,7 +33,7 @@ esac
 case "$MODE" in
     auto|server|ghproxy|direct) ;;
     *)
-        echo "Usage: feed.sh [stable|beta] [auto|server|ghproxy|direct]" >&2
+        echo "Usage: feed.sh [stable|beta|michongs] [auto|server|ghproxy|direct]" >&2
         exit 1
         ;;
 esac
@@ -51,6 +51,13 @@ ARCH="${DISTRIB_ARCH:-$(cat /etc/apk/arch 2>/dev/null || true)}"
 if [ -z "$ARCH" ]; then
     echo "Unable to determine OpenWrt architecture." >&2
     exit 1
+fi
+
+if [ "$CHANNEL" = michongs ]; then
+    case "$ARCH" in
+        aarch64_generic|x86_64) ;;
+        *) echo "Unsupported MiChongs architecture: $ARCH" >&2; exit 1 ;;
+    esac
 fi
 
 REPOSITORY_URL="https://wrtbox.pages.dev"

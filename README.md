@@ -7,6 +7,7 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 sing-box APK Feed。
 ## 目录
 
 - [推荐使用顺序](#推荐使用顺序)
+- [MiChongs 频道](#michongs-频道)
 - [获取 Feed](#获取-feed)
   - [Pages 直连](#pages-直连)
   - [GitHub Raw 直连](#github-raw-直连)
@@ -18,7 +19,29 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 sing-box APK Feed。
 
 ## 推荐使用方式
 
-### 获取 Feed
+### MiChongs 频道
+
+`michongs` 提供 [MiChongs/sing-box](https://github.com/MiChongs/sing-box/releases) 的 Smart + eBPF 内核，适用于由 Momo 管理进程的设备。它只安装 `/usr/bin/sing-box`，不提供独立的启动脚本。打包时校验 GitHub 发布文件摘要及上游 `SHA256SUMS`，再使用 wrtbox 的密钥签名。
+
+| OpenWrt 架构 | 上游构建 | 设备示例 |
+| --- | --- | --- |
+| `aarch64_generic` | `linux-arm64-musl-ebpf` | R2S |
+| `x86_64` | `linux-amd64-ebpf` | N100 |
+
+带 eBPF 的构建也可以运行普通 TUN 配置。使用 eBPF 入站仍需系统内核支持。
+
+切换频道后先检查候选版本。最后一个参数也可换成 `auto`、`direct` 或 `server`。
+
+```sh
+wget -O - https://wrtbox.pages.dev/feed.sh | ash -s -- michongs ghproxy
+apk policy sing-box
+```
+
+三个频道的软件包都叫 `sing-box`。切换 Feed 只刷新索引，其他软件源或已有版本约束可能影响安装结果。首次安装可用 `apk add sing-box`。已安装时先用 `apk upgrade --simulate sing-box` 检查，确认选中 MiChongs 后再运行 `apk upgrade sing-box`。如果当前安装的官方版本更高，普通升级不会自动降级。切回官方内核前请先移除配置中的 Smart、eBPF 等专属功能。
+
+频道包含预发布版，按版本号选取两个架构都具备 eBPF 包和校验清单的版本。例如 `v1.15.0-beta.4-xiaobaf14g.3` 打包为 `1.15.0_beta4_p3-r0`，其中 `_p3` 表示 MiChongs 第三次修订。需要归档时在 `archive-feed` 工作流中填入不带 `v` 的完整上游版本，如 `1.15.0-beta.4-xiaobaf14g.3`。
+
+## 获取 Feed
 
 始终优先使用 `ghproxy`：
 
@@ -76,7 +99,7 @@ ghproxy → direct（sing-box 已运行）→ server（首次安装）
 
 ## 获取 Feed
 
-Feed 脚本的来源有三种，三种方式执行的脚本功能相同。命令最后的 `stable` 或 `beta` 选择 sing-box 发布频道，`auto`、`server`、`ghproxy`、`direct` 选择 APK 下载来源。
+Feed 脚本的来源有三种，三种方式执行的脚本功能相同。命令中的 `stable`、`beta` 或 `michongs` 选择 sing-box 发布频道，`auto`、`server`、`ghproxy`、`direct` 选择 APK 下载来源。
 
 ### Pages 直连
 

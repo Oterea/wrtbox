@@ -20,6 +20,8 @@ jobs:
   build:
     name: ${{ matrix.arch }}-${{ matrix.series }}-${{ matrix.channel }}
     runs-on: ubuntu-24.04
+    # A missing upstream eBPF build must not stop the official feeds.
+    continue-on-error: ${{ matrix.channel == 'michongs' }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +37,7 @@ jobs:
         channel:
           - stable
           - beta
+          - michongs
 
     env:
       OPENWRT_SERIES: ${{ matrix.series }}
@@ -53,6 +56,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y curl jq zstd
 
       - name: Download official sing-box APK
+        if: matrix.channel != 'michongs'
         env:
           GH_TOKEN: ${{ github.token }}
         run: sh ./scripts/update-release.sh
@@ -86,6 +90,17 @@ jobs:
             --strip-components=1 -C "$RUNNER_TEMP/openwrt-sdk"
           rm -f "$sdk_archive"
           test -x "$RUNNER_TEMP/openwrt-sdk/staging_dir/host/bin/apk"
+
+      - name: Build MiChongs eBPF APK
+        if: matrix.channel == 'michongs'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_TOOL: ${{ runner.temp }}/openwrt-sdk/staging_dir/host/bin/apk
+        run: |
+          sudo apt-get install -y fakeroot
+          python3 scripts/test-michongs.py
+          fakeroot python3 scripts/build-michongs.py
+          "$APK_TOOL" adbdump "$OUT_DIR"/*.apk | grep -q 'user: root'
 
       - name: Sign package and build index
         env:
@@ -138,9 +153,11 @@ jobs:
         run: |
           apk_path="$(find "$OUT_DIR/server/$ARCH" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$apk_path"
-          apk_name="$(basename "$apk_path")"
-          version="$(printf '%s' "$apk_name" | sed -n 's/^sing-box_\([^_]*\)_openwrt_.*/\1/p')"
-          test -n "$version"
+          if [ "$CHANNEL" != michongs ]; then
+            apk_name="$(basename "$apk_path")"
+            version="$(printf '%s' "$apk_name" | sed -n 's/^sing-box_\([^_]*\)_openwrt_.*/\1/p')"
+            test -n "$version"
+          fi
           # The upstream file name omits apk's package revision. Read the
           # package version from the APK so r0/r1/r2 remain automatic.
           apk_tool="$RUNNER_TEMP/openwrt-sdk/staging_dir/host/bin/apk"
@@ -153,7 +170,13 @@ jobs:
             if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               title="sing-box $package_version"
               notes="Signed official sing-box OpenWrt APK for the wrtbox feed."
-              gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              release_flags=()
+              if [ "$CHANNEL" = michongs ]; then
+                title="MiChongs sing-box $package_version (eBPF)"
+                notes="Signed OpenWrt APK repackaged from MiChongs/sing-box eBPF binaries."
+                release_flags+=(--latest=false)
+              fi
+              gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${release_flags[@]}" \
                 --title "$title" \
                 --notes "$notes"
             fi
@@ -266,6 +289,32 @@ jobs:
           beta_pid=$!
           wait "$stable_pid"
           wait "$beta_pid"
+          mic=dist/openwrt-25.12/michongs
+          if [ -s "$mic/server/aarch64_generic/packages.adb" ] &&
+             [ -s "$mic/server/x86_64/packages.adb" ] &&
+             ssh -i "$key_file" -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile="$known_hosts" \
+               "ubuntu@$WRTBOX_SERVER" \
+               'test -d /srv/wrtbox/michongs || sudo -n install -d -o ubuntu -g www-data -m 2775 /srv/wrtbox/michongs' &&
+             upload_channel michongs; then
+            echo "MiChongs feed ready"
+          else
+            # Pages replaces the whole site. Preserve the previous signed indexes
+            # when a MiChongs build/upload fails, including partial matrix runs.
+            echo "::warning::MiChongs update unavailable, retaining prior indexes"
+            echo "MICHONGS_FAILED=1" >> "$GITHUB_ENV"
+            for mode in server ghproxy direct; do
+              for arch in aarch64_generic x86_64; do
+                index="openwrt-25.12/michongs/$mode/$arch/packages.adb"
+                mkdir -p "dist/$(dirname "$index")"
+                if curl -fsS --retry 2 --max-time 15 "https://wrtbox.pages.dev/$index" -o "$RUNNER_TEMP/previous.adb" &&
+                   [ "$(head -c 3 "$RUNNER_TEMP/previous.adb")" = ADB ]; then
+                  mv "$RUNNER_TEMP/previous.adb" "dist/$index"
+                else
+                  rm -f "dist/$index"
+                fi
+              done
+            done
+          fi
           rm -f "$key_file" "$known_hosts"
           # APKs are served by the domestic server; Pages only receives the
           # signed index, public key, and installer script.
@@ -281,3 +330,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4 pages deploy dist --project-name wrtbox
+
+      - name: Report failed MiChongs update after publishing official feeds
+        if: env.MICHONGS_FAILED == '1'
+        run: exit 1

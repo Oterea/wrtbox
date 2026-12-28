@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Upstream sing-box version to archive"
+        description: "Upstream or MiChongs version to archive (omit v)"
         required: true
         default: "1.14.3"
 
@@ -27,33 +27,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch:
-          - arm_cortex-a5_vfpv4
-          - arm_cortex-a7_neon-vfpv4
-          - arm_cortex-a8_vfpv3
-          - arm_cortex-a9
-          - arm_cortex-a9_vfpv3-d16
-          - arm_cortex-a9_neon
-          - arm_cortex-a15_neon-vfpv4
-          - aarch64_cortex-a53
-          - aarch64_cortex-a72
-          - aarch64_cortex-a76
-          - aarch64_generic
-          - mips_24kc
-          - mips_mips32
-          - mipsel_24kc
-          - mipsel_24kc_24kf
-          - mipsel_74kc
-          - mipsel_mips32
-          - mips64_octeonplus
-          - riscv64_generic
-          - loongarch64_generic
-          - i386_pentium4
-          - x86_64
+        arch: >-
+          ${{ fromJSON(contains(inputs.version, '-xiaobaf14g.')
+            && '["aarch64_generic","x86_64"]'
+            || '["arm_cortex-a5_vfpv4","arm_cortex-a7_neon-vfpv4","arm_cortex-a8_vfpv3","arm_cortex-a9","arm_cortex-a9_vfpv3-d16","arm_cortex-a9_neon","arm_cortex-a15_neon-vfpv4","aarch64_cortex-a53","aarch64_cortex-a72","aarch64_cortex-a76","aarch64_generic","mips_24kc","mips_mips32","mipsel_24kc","mipsel_24kc_24kf","mipsel_74kc","mipsel_mips32","mips64_octeonplus","riscv64_generic","loongarch64_generic","i386_pentium4","x86_64"]') }}
 
     env:
       OPENWRT_SERIES: "25.12"
-      CHANNEL: stable
+      CHANNEL: ${{ contains(inputs.version, '-xiaobaf14g.') && 'michongs' || 'stable' }}
       ARCH: ${{ matrix.arch }}
       ARCHIVE_VERSION: ${{ inputs.version }}
       OUT_DIR: dist/openwrt-25.12/${{ inputs.version }}/${{ matrix.arch }}
@@ -66,6 +47,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y curl jq zstd
 
       - name: Download archived sing-box APK
+        if: env.CHANNEL != 'michongs'
         env:
           GH_TOKEN: ${{ github.token }}
           SING_BOX_VERSION: ${{ inputs.version }}
@@ -100,6 +82,18 @@ jobs:
           rm -f "$sdk_archive"
           test -x "$RUNNER_TEMP/openwrt-sdk/staging_dir/host/bin/apk"
 
+      - name: Build MiChongs eBPF APK
+        if: env.CHANNEL == 'michongs'
+        env:
+          SING_BOX_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          APK_TOOL: ${{ runner.temp }}/openwrt-sdk/staging_dir/host/bin/apk
+        run: |
+          sudo apt-get install -y fakeroot
+          python3 scripts/test-michongs.py
+          fakeroot python3 scripts/build-michongs.py
+          "$APK_TOOL" adbdump "$OUT_DIR"/*.apk | grep -q 'user: root'
+
       - name: Sign package and build archive index
         env:
           APK_SIGN_PRIVATE_KEY: ${{ secrets.APK_SIGN_PRIVATE_KEY }}
@@ -131,7 +125,11 @@ jobs:
           cp "$apk_path" "$release_asset"
           if [ "$ARCH" = "aarch64_generic" ]; then
             if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              release_flags=()
+              if [ "$CHANNEL" = michongs ]; then
+                release_flags+=(--latest=false)
+              fi
+              gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${release_flags[@]}" \
                 --title "sing-box $package_version" \
                 --notes "Signed archived sing-box OpenWrt APK for the wrtbox archive feed."
             fi
