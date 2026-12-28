@@ -93,11 +93,29 @@ def package(apk, arch, tag, archive, sums, output):
         os.utime(path, (member.mtime, member.mtime))
     output.mkdir(parents=True, exist_ok=True)
     dest = output / f"sing-box_{version}_openwrt_{arch}.apk"
-    subprocess.run([apk, "mkpkg", "--info", "name:sing-box", "--info", f"version:{version}",
+    command = [apk, "mkpkg", "--info", "name:sing-box", "--info", f"version:{version}",
                     "--info", f"arch:{arch}", "--info", "license:GPL-3.0-or-later",
                     "--info", f"url:https://github.com/{REPO}",
                     "--info", f"description:MiChongs sing-box {tag} (Smart, eBPF)",
-                    "--files", root, "--output", dest], check=True)
+                    "--files", root, "--output", dest]
+    # The static OpenWrt host tool may bypass fakeroot's LD_PRELOAD hooks.
+    # Keep downloads, archive parsing and apk itself unprivileged.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        paths = [root, root / "usr", exe.parent, exe]
+        try:
+            subprocess.run(["sudo", "-n", "chown", "0:0", *paths], check=True)
+            subprocess.run(command, check=True)
+        finally:
+            owner = f"{os.getuid()}:{os.getgid()}"
+            subprocess.run(["sudo", "-n", "chown", owner, *paths], check=True)
+        metadata = subprocess.check_output([apk, "adbdump", dest], text=True)
+        print(metadata, flush=True)
+        for field in ("user", "group"):
+            owners = re.findall(rf"^ +{field}: (.+)$", metadata, re.MULTILINE)
+            if not owners or any(value != "root" for value in owners):
+                raise ValueError(f"Unexpected APK {field}: {owners}")
+    else:
+        subprocess.run(command, check=True)
     print(f"{tag} -> {dest}", flush=True)
 
 

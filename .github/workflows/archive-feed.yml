@@ -89,10 +89,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APK_TOOL: ${{ runner.temp }}/openwrt-sdk/staging_dir/host/bin/apk
         run: |
-          sudo apt-get install -y fakeroot
           python3 scripts/test-michongs.py
-          fakeroot python3 scripts/build-michongs.py
-          "$APK_TOOL" adbdump "$OUT_DIR"/*.apk | grep -q 'user: root'
+          python3 scripts/build-michongs.py
 
       - name: Sign package and build archive index
         env:
