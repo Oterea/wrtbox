@@ -20,7 +20,7 @@ def apk_version(tag):
         raise ValueError(f"Unsupported MiChongs tag: {tag}")
     base, stage, number, revision = match.groups()
     suffix = f"_{stage}{number}" if stage else ""
-    return f"{base}{suffix}_p{revision}-r0"
+    return f"{base}{suffix}_p{revision}-r1"
 
 
 def release_key(release):
@@ -93,10 +93,12 @@ def package(apk, arch, tag, archive, sums, output):
         os.utime(path, (member.mtime, member.mtime))
     output.mkdir(parents=True, exist_ok=True)
     dest = output / f"sing-box_{version}_openwrt_{arch}.apk"
+    # Match the dependencies in SagerNet/sing-box's .github/build_openwrt_apk.sh.
     command = [apk, "mkpkg", "--info", "name:sing-box", "--info", f"version:{version}",
                     "--info", f"arch:{arch}", "--info", "license:GPL-3.0-or-later",
                     "--info", f"url:https://github.com/{REPO}",
                     "--info", f"description:MiChongs sing-box {tag} (Smart, eBPF)",
+                    "--info", "depends:ca-bundle kmod-inet-diag kmod-tun firewall4 kmod-nft-queue",
                     "--files", root, "--output", dest]
     # The static OpenWrt host tool may bypass fakeroot's LD_PRELOAD hooks.
     # Keep downloads, archive parsing and apk itself unprivileged.
